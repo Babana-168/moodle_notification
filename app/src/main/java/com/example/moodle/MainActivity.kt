@@ -47,20 +47,29 @@ class MainActivity : AppCompatActivity() {
 
         // --- Viewの参照を取得 ---
         val usernameInput = findViewById<EditText>(R.id.username_input)
-        val passwordInput = findViewById<EditText>(R.id.password_input)
+        val passwordInput = findViewById<EditText>(R.id.password_input) // ← パスワード入力欄
         val togglePasswordButton = findViewById<ImageButton>(R.id.toggle_password_visibility)
         val saveButton = findViewById<Button>(R.id.save_button)
         val statusText = findViewById<TextView>(R.id.status_text)
         val intervalInput = findViewById<EditText>(R.id.update_interval_input)
+        val notificationThresholdInput = findViewById<EditText>(R.id.notification_threshold_input) // ← 通知時間入力欄
 
-        // --- 起動時に保存済みのIDと更新間隔を読み込んで表示 ---
-        val (savedUsername, _) = CredentialsManager.loadCredentials(this)
+        // --- 起動時に保存済みの情報を読み込んで表示 ---
+        val (savedUsername, savedPassword) = CredentialsManager.loadCredentials(this) // ← パスワードも受け取る
         usernameInput.setText(savedUsername)
+        passwordInput.setText(savedPassword) // ← パスワードを表示する行を追加！
+
         val savedInterval = CredentialsManager.loadUpdateInterval(this)
         intervalInput.setText(savedInterval.toString())
+        val savedThreshold = CredentialsManager.loadNotificationThreshold(this) // ← 通知時間も読み込む
+        notificationThresholdInput.setText(savedThreshold.toString()) // ← 通知時間を表示
 
         // --- パスワード表示/非表示の切り替え ---
         var isPasswordVisible = false
+        // 初期状態は非表示に設定
+        passwordInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        togglePasswordButton.setImageResource(R.drawable.ic_visibility_on) // ★要画像: 表示アイコン (初期状態用)
+
         togglePasswordButton.setOnClickListener {
             isPasswordVisible = !isPasswordVisible
             if (isPasswordVisible) {
@@ -79,16 +88,21 @@ class MainActivity : AppCompatActivity() {
             val username = usernameInput.text.toString()
             val password = passwordInput.text.toString()
             val intervalString = intervalInput.text.toString()
-            // 不正な値や空の場合はデフォルト6時間、1未満は1時間に補正
+            val thresholdString = notificationThresholdInput.text.toString() // ← 通知時間入力値を取得
+
+            // 不正な値や空の場合はデフォルト値、1未満は1時間に補正
             val intervalHours = intervalString.toLongOrNull()?.coerceAtLeast(1L) ?: 6L
-            // 補正した値をEditTextにも反映 (ユーザーに分かりやすくするため)
+            val notificationThresholdHours = thresholdString.toLongOrNull()?.coerceAtLeast(1L) ?: 12L // ← 通知時間も補正
+
+            // 補正した値をEditTextにも反映
             intervalInput.setText(intervalHours.toString())
+            notificationThresholdInput.setText(notificationThresholdHours.toString()) // ← 通知時間も反映
+
 
             if (username.isNotBlank() && password.isNotBlank()) {
-                // 情報を保存 (更新間隔も一緒に保存)
-                CredentialsManager.saveCredentials(this, username, password, intervalHours)
-                statusText.text = """保存しました！ウィジェットが更新されます。
-自動更新間隔: $intervalHours 時間"""
+                // 情報を保存 (更新間隔と通知時間も一緒に保存)
+                CredentialsManager.saveCredentials(this, username, password, intervalHours, notificationThresholdHours) // ← notificationThresholdHours を追加
+                statusText.text = "保存しました！ウィジェットが更新されます。\n自動更新: $intervalHours 時間ごと\n通知: $notificationThresholdHours 時間前" // ← メッセージ更新
 
                 // WorkManagerに定期実行タスクをスケジュール
                 schedulePeriodicWork(intervalHours)
@@ -118,11 +132,16 @@ class MainActivity : AppCompatActivity() {
 
     // --- Intent を処理して、必要ならブラウザを開く関数 ---
     private fun handleIntent(intent: Intent) {
-        // ウィジェットから渡されたURL Extra があり、ActionがVIEWかチェック
-        if (intent.action == Intent.ACTION_VIEW && intent.hasExtra(MoodleWidgetProvider.EXTRA_ITEM_URL)) {
+        // デバッグ用に Intent の詳細をログ出力
+        println("MainActivity: handleIntent called. Action: ${intent.action}, Has Extra URL: ${intent.hasExtra(MoodleWidgetProvider.EXTRA_ITEM_URL)}, Widget ID: ${intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)}")
+
+        // ウィジェットからのカスタム Action かつ URL Extra があるかチェック
+        if (intent.action == MoodleWidgetProvider.ACTION_WIDGET_ITEM_CLICK && intent.hasExtra(MoodleWidgetProvider.EXTRA_ITEM_URL)) {
             val urlString = intent.getStringExtra(MoodleWidgetProvider.EXTRA_ITEM_URL)
+            println("MainActivity: Intent matched widget click. URL String: '$urlString'")
+
             if (!urlString.isNullOrBlank()) {
-                println("MainActivity: Received URL from widget click: $urlString")
+                println("MainActivity: URL is valid, attempting to launch browser...")
                 try {
                     // ブラウザを開く Intent を作成して起動
                     val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(urlString)).apply {
@@ -130,26 +149,25 @@ class MainActivity : AppCompatActivity() {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     startActivity(browserIntent)
-                    // ブラウザを開いたらMainActivityは閉じてしまっても良い場合が多い
-                    finish() // 必要ならコメント解除
+                    println("MainActivity: startActivity called for browser.")
+                    // ブラウザを開いたらMainActivityは閉じる (必要ならコメント解除)
+                    // finish()
 
                 } catch (e: Exception) {
                     // URL形式が不正などのエラー処理
                     e.printStackTrace()
                     Toast.makeText(this, "URLを開けませんでした: $urlString", Toast.LENGTH_LONG).show()
+                    println("MainActivity: Error opening URL: ${e.message}")
                 }
-                // 重要: 処理済みの Intent から Extra を削除するか、Intent 自体を null 化しないと、
-                //       Activity が再開されるたびにブラウザが開いてしまう可能性がある
-                // intent.removeExtra(MoodleWidgetProvider.EXTRA_ITEM_URL) // 方法1: Extraを削除
-                // setIntent(Intent()) // 方法2: Intentを空にする (通常起動と同じ扱いにする)
-                // finish()を使うなら上記は不要
+                // 重要: finish() しない場合、処理済み Intent のクリアが必要な場合がある
+                // setIntent(Intent()) // 例: Intentを空にして通常起動と同じにする
 
             } else {
                 println("MainActivity: Received null or blank URL string from widget.")
             }
         } else {
-            // 通常起動 (ウィジェット経由ではない) の場合
-            println("MainActivity: Launched normally or intent doesn't contain widget URL.")
+            // 通常起動や他の Intent の場合
+            println("MainActivity: Launched normally or intent did not match widget click criteria.")
         }
     }
 
@@ -166,21 +184,18 @@ class MainActivity : AppCompatActivity() {
                 ) == PackageManager.PERMISSION_GRANTED -> {
                     // 権限は既に許可されている
                     println("MainActivity: POST_NOTIFICATIONS permission already granted.")
-                    // ここで通知チャンネル作成などの初期化を行っても良い
                 }
                 // 権限リクエストの根拠を示すべきか (一度拒否されたことがあるか)
                 shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) -> {
                     // ユーザーが一度拒否したが「今後は表示しない」は選択していない場合
                     println("MainActivity: Showing rationale for POST_NOTIFICATIONS permission.")
-                    // ここで AlertDialog などを表示して、なぜ通知権限が必要なのかを
-                    // ユーザーに丁寧に説明するUIを実装するのが望ましい
-                    // 説明の後、再度パーミッションリクエストを発行する
-                    // (今回は説明UIは省略し、直接リクエスト)
+                    // ここで AlertDialog などを表示して、なぜ通知権限が必要なのかを説明するのが望ましい
+                    // 説明の後、再度パーミッションリクエストを発行
                     requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 else -> {
                     // 初めてリクエストする場合、またはユーザーが「今後は表示しない」を選択した場合
-                    println("MainActivity: Requesting POST_NOTIFICATIONS permission for the first time or after 'Don't ask again'.")
+                    println("MainActivity: Requesting POST_NOTIFICATIONS permission.")
                     requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
@@ -204,9 +219,6 @@ class MainActivity : AppCompatActivity() {
         }
         sendBroadcast(intent)
         println("MainActivity: Sent broadcast to trigger widget update.")
-
-        // Service の onDataSetChanged を直接呼び出す方法もあるが、Broadcastが一般的
-        // manager.notifyAppWidgetViewDataChanged(widgetIds, R.id.widget_list_view)
     }
 
     // --- WorkManagerで定期実行をスケジュールする関数 ---
@@ -214,10 +226,7 @@ class MainActivity : AppCompatActivity() {
         // 定期実行リクエストを作成
         val periodicWorkRequest = PeriodicWorkRequestBuilder<MoodleUpdateWorker>(
             intervalHours, TimeUnit.HOURS
-        )
-            // 必要に応じて制約を追加 (例: ネットワーク接続時のみ)
-            // .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
+        ).build()
 
         // WorkManagerにタスクを登録 (既存のタスクがあれば置き換える)
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(

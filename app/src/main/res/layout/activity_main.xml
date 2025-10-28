@@ -7,6 +7,9 @@
     android:padding="16dp"
     tools:context=".MainActivity">
 
+
+
+
     <EditText
         android:id="@+id/username_input"
         android:layout_width="match_parent"
@@ -40,19 +43,31 @@
         android:layout_marginTop="16dp"
         android:text="保存してウィジェットを更新" />
 
+
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:text="自動更新の間隔 (時間):" />
+        android:layout_marginTop="16dp"
+        android:text="ウィジェット自動更新間隔 (時間):" />
 
     <EditText
         android:id="@+id/update_interval_input"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="デフォルトは 6 (時間)"
-        android:inputType="number" />
+        android:inputType="number"
+        android:hint="例: 6 (1時間以上)" />
 
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="何時間前になったら通知するか (時間):" />
+
+    <EditText
+        android:id="@+id/notification_threshold_input"  android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:inputType="number"
+        android:hint="例: 12 (1時間以上)" />
     <TextView
         android:id="@+id/status_text"
         android:layout_width="wrap_content"
