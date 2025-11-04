@@ -9,6 +9,7 @@ import android.net.Uri // Uri を import
 import android.os.Build // Build を import
 import android.os.Bundle
 import android.text.InputType
+import android.util.Log
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
@@ -24,6 +25,10 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        private const val TAG = "MainActivity"
+    }
+
     private val moodleUpdateWorkTag = "moodleUpdateWork"
 
     // --- 通知パーミッションリクエスト用のランチャーを定義 ---
@@ -32,11 +37,11 @@ class MainActivity : AppCompatActivity() {
             if (isGranted) {
                 // パーミッションが許可された場合の処理 (Toast表示など)
                 Toast.makeText(this, "通知権限が許可されました", Toast.LENGTH_SHORT).show()
-                println("MainActivity: Notification permission granted by user.")
+                Log.d(TAG, "Notification permission granted by user.")
             } else {
                 // パーミッションが拒否された場合の処理 (Toast表示など)
                 Toast.makeText(this, "通知を表示するには権限が必要です", Toast.LENGTH_SHORT).show()
-                println("MainActivity: Notification permission denied by user.")
+                Log.d(TAG, "Notification permission denied by user.")
                 // 必要であれば、なぜ権限が必要か再度説明するUIを表示する
             }
         }
@@ -133,15 +138,15 @@ class MainActivity : AppCompatActivity() {
     // --- Intent を処理して、必要ならブラウザを開く関数 ---
     private fun handleIntent(intent: Intent) {
         // デバッグ用に Intent の詳細をログ出力
-        println("MainActivity: handleIntent called. Action: ${intent.action}, Has Extra URL: ${intent.hasExtra(MoodleWidgetProvider.EXTRA_ITEM_URL)}, Widget ID: ${intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)}")
+        Log.d(TAG, "${intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)}")
 
         // ウィジェットからのカスタム Action かつ URL Extra があるかチェック
         if (intent.action == MoodleWidgetProvider.ACTION_WIDGET_ITEM_CLICK && intent.hasExtra(MoodleWidgetProvider.EXTRA_ITEM_URL)) {
             val urlString = intent.getStringExtra(MoodleWidgetProvider.EXTRA_ITEM_URL)
-            println("MainActivity: Intent matched widget click. URL String: '$urlString'")
+            Log.d(TAG, "'$urlString'")
 
             if (!urlString.isNullOrBlank()) {
-                println("MainActivity: URL is valid, attempting to launch browser...")
+                Log.d(TAG, "URL is valid, attempting to launch browser...")
                 try {
                     // ブラウザを開く Intent を作成して起動
                     val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(urlString)).apply {
@@ -149,7 +154,7 @@ class MainActivity : AppCompatActivity() {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     startActivity(browserIntent)
-                    println("MainActivity: startActivity called for browser.")
+                    Log.d(TAG, "startActivity called for browser.")
                     // ブラウザを開いたらMainActivityは閉じる (必要ならコメント解除)
                     // finish()
 
@@ -157,17 +162,17 @@ class MainActivity : AppCompatActivity() {
                     // URL形式が不正などのエラー処理
                     e.printStackTrace()
                     Toast.makeText(this, "URLを開けませんでした: $urlString", Toast.LENGTH_LONG).show()
-                    println("MainActivity: Error opening URL: ${e.message}")
+                    Log.d(TAG, "${e.message}")
                 }
                 // 重要: finish() しない場合、処理済み Intent のクリアが必要な場合がある
                 // setIntent(Intent()) // 例: Intentを空にして通常起動と同じにする
 
             } else {
-                println("MainActivity: Received null or blank URL string from widget.")
+                Log.d(TAG, "Received null or blank URL string from widget.")
             }
         } else {
             // 通常起動や他の Intent の場合
-            println("MainActivity: Launched normally or intent did not match widget click criteria.")
+            Log.d(TAG, "Launched normally or intent did not match widget click criteria.")
         }
     }
 
@@ -183,25 +188,25 @@ class MainActivity : AppCompatActivity() {
                     Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED -> {
                     // 権限は既に許可されている
-                    println("MainActivity: POST_NOTIFICATIONS permission already granted.")
+                    Log.d(TAG, "POST_NOTIFICATIONS permission already granted.")
                 }
                 // 権限リクエストの根拠を示すべきか (一度拒否されたことがあるか)
                 shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) -> {
                     // ユーザーが一度拒否したが「今後は表示しない」は選択していない場合
-                    println("MainActivity: Showing rationale for POST_NOTIFICATIONS permission.")
+                    Log.d(TAG, "Showing rationale for POST_NOTIFICATIONS permission.")
                     // ここで AlertDialog などを表示して、なぜ通知権限が必要なのかを説明するのが望ましい
                     // 説明の後、再度パーミッションリクエストを発行
                     requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 else -> {
                     // 初めてリクエストする場合、またはユーザーが「今後は表示しない」を選択した場合
-                    println("MainActivity: Requesting POST_NOTIFICATIONS permission.")
+                    Log.d(TAG, "Requesting POST_NOTIFICATIONS permission.")
                     requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
         } else {
             // Android 12L (APIレベル 32) 以前では、権限リクエストは不要
-            println("MainActivity: Notification permission is not required before Android 13.")
+            Log.d(TAG, "Notification permission is not required before Android 13.")
         }
     }
 
@@ -218,7 +223,7 @@ class MainActivity : AppCompatActivity() {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, widgetIds)
         }
         sendBroadcast(intent)
-        println("MainActivity: Sent broadcast to trigger widget update.")
+        Log.d(TAG, "Sent broadcast to trigger widget update.")
     }
 
     // --- WorkManagerで定期実行をスケジュールする関数 ---
@@ -234,7 +239,7 @@ class MainActivity : AppCompatActivity() {
             ExistingPeriodicWorkPolicy.REPLACE, // 既存タスクポリシー
             periodicWorkRequest
         )
-        println("WorkManager: Scheduled/Updated periodic work with interval $intervalHours hours.")
+        Log.d(TAG, "Scheduled/Updated periodic work with interval $intervalHours hours.")
         Toast.makeText(this, "自動更新を${intervalHours}時間ごとにスケジュールしました", Toast.LENGTH_SHORT).show()
     }
 }

@@ -1,5 +1,6 @@
 package com.example.moodle
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -12,6 +13,7 @@ import java.time.temporal.ChronoUnit // ← 修正点: TimeUnitから変更
 
 object MoodleApiService {
 
+    private const val TAG = "MoodleApiService"
     const val MOODLE_URL = "https://moodle2025.mc2.osakac.ac.jp/2025"
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
@@ -39,7 +41,7 @@ object MoodleApiService {
         val loginUrl = "$MOODLE_URL/login/index.php"
 
         // 1. まずログインページにアクセスしてみる
-        println("Attempting to access login page...")
+        Log.d(TAG, "Attempting to access login page...")
         val getRequest = Request.Builder().url(loginUrl).build()
 
         var token: String? = null // logintoken を格納する変数
@@ -50,19 +52,19 @@ object MoodleApiService {
             try {
                 client.newCall(getRequest).execute().use { response ->
                     if (!response.isSuccessful) {
-                        println("loginAndGetSkey: Error getting login page: ${response.code}")
+                        Log.e(TAG, "Error getting login page: ${response.code}")
                         return@withContext null
                     }
                     response.body?.string() // HTMLを返す
                 }
             } catch (e: Exception) {
-                println("loginAndGetSesskey: Exception during initial GET request: ${e.message}")
+                Log.e(TAG, "Exception during initial GET request: ${e.message}", e)
                 return@withContext null
             }
         }
 
         if (initialHtml == null) {
-            println("loginAndGetSkey: Initial login page response was null.")
+            Log.e(TAG, "Initial login page response was null.")
             return null
         }
 
@@ -72,26 +74,26 @@ object MoodleApiService {
 
         if (alreadyLoggedInSesskey != null && initialHtml.contains("あなたはすでに")) {
             // すでにログインしている場合
-            println("loginAndGetSesskey: Already logged in. Using existing sesskey.")
+            Log.d(TAG, "Already logged in. Using existing sesskey.")
             return alreadyLoggedInSesskey // 取得したsesskeyをそのまま返す
         } else {
             // ログインしていない（通常のログインフォームが表示されている）場合
-            println("loginAndGetSesskey: Not logged in. Proceeding with standard login.")
+            Log.d(TAG, "Not logged in. Proceeding with standard login.")
 
             // 2. logintoken を抽出 (initialHtml から)
             val tokenRegex = """<input type=\"hidden\" name=\"logintoken\" value=\"([^"]+)\">""".toRegex()
             token = tokenRegex.find(initialHtml)?.groupValues?.get(1)
 
             if (token == null) {
-                println("loginAndGetSesskey: Failed to extract logintoken from login form HTML.")
-                println("--- Moodleからの応答HTML (トークン抽出前) ---")
-                println(initialHtml) // HTMLを出力して確認
+                Log.d(TAG, "Failed to extract logintoken from login form HTML.")
+                Log.d(TAG, "--- Moodleからの応答HTML (トークン抽出前) ---")
+                Log.d(TAG, initialHtml) // HTMLを出力して確認
                 return null
             }
-            println("Got logintoken.")
+            Log.d(TAG, "Got logintoken.")
 
             // 3. Post login credentials
-            println("Posting login credentials...")
+            Log.d(TAG, "Posting login credentials...")
             val formBody = FormBody.Builder()
                 .add("username", username)
                 .add("password", password)
@@ -105,38 +107,38 @@ object MoodleApiService {
                 try {
                     client.newCall(postRequest).execute().use { response ->
                         if (!response.isSuccessful) {
-                            println("loginAndGetSesskey: Error on login POST: ${response.code}")
+                            Log.d(TAG, "${response.code}")
                             return@use null
                         }
                         val postHtml = response.body?.string()
                         if (postHtml == null) {
-                            println("loginAndGetSesskey: Login POST response body was null.")
+                            Log.d(TAG, "Login POST response body was null.")
                             return@use null
                         }
 
                         if ("logout" !in postHtml) { // POST後のHTMLでlogoutを確認
-                            println("loginAndGetSesskey: Login POST failed ('logout' not found). Check credentials?")
-                            println("--- Moodleからの応答HTML (ログインPOST失敗時) ---")
-                            println(postHtml)
+                            Log.d(TAG, "Login POST failed ('logout' not found). Check credentials?")
+                            Log.d(TAG, "--- Moodleからの応答HTML (ログインPOST失敗時) ---")
+                            Log.d(TAG, postHtml)
                             return@use null
                         }
-                        println("Login successful after POST!")
+                        Log.d(TAG, "Login successful after POST!")
 
                         // POST後のHTMLから sesskey を抽出 (M.cfg から)
                         val postSesskey = sesskeyRegexInCfg.find(postHtml)?.groupValues?.get(1)
 
                         if (postSesskey == null) {
-                            println("loginAndGetSesskey: sesskey not found in response after successful POST.")
-                            println("--- Moodleからの応答HTML (sesskey抽出失敗時) ---")
-                            println(postHtml)
+                            Log.d(TAG, "sesskey not found in response after successful POST.")
+                            Log.d(TAG, "--- Moodleからの応答HTML (sesskey抽出失敗時) ---")
+                            Log.d(TAG, postHtml)
                             return@use null
                         } else {
-                            println("Got sesskey after POST: $postSesskey")
+                            Log.d(TAG, "$postSesskey")
                             postSesskey // 取得したsesskeyを返す
                         }
                     }
                 } catch (e: Exception) {
-                    println("loginAndGetSesskey: Exception during login POST request: ${e.message}")
+                    Log.d(TAG, "${e.message}")
                     null
                 }
             }
@@ -146,7 +148,7 @@ object MoodleApiService {
     suspend fun fetchAssignmentsFromApi(sesskey: String, daysInFuture: Long): List<MoodleEvent> {
         val methodName = "core_calendar_get_action_events_by_timesort"
         val ajaxUrl = "$MOODLE_URL/lib/ajax/service.php?sesskey=$sesskey&info=$methodName"
-        println("\nFetching assignments from API...")
+        Log.d(TAG, "\nFetching assignments from API...")
 
         val now = Instant.now()
         // ▼▼▼ 修正点: 日付の計算をよりモダンな書き方に ▼▼▼
@@ -170,13 +172,13 @@ object MoodleApiService {
         return withContext(Dispatchers.IO) {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    println("API request failed: ${response.code}")
+                    Log.d(TAG, "${response.code}")
                     throw Exception("APIリクエストに失敗: ${response.code}")
                 }
                 val jsonString = response.body?.string()
 
                 if (jsonString.isNullOrBlank()) {
-                    println("API response was null or empty.")
+                    Log.d(TAG, "API response was null or empty.")
                     return@use emptyList()
                 }
 
@@ -185,22 +187,22 @@ object MoodleApiService {
                     val apiResponse = apiResponseList.firstOrNull()
 
                     if (apiResponse == null) {
-                        println("Failed to parse API response or response was an empty list.")
+                        Log.d(TAG, "Failed to parse API response or response was an empty list.")
                         return@use emptyList()
                     }
 
                     if (apiResponse.error) {
                         val errorMsg = apiResponse.exception?.message ?: "Unknown API error"
-                        println("API returned an error: $errorMsg")
+                        Log.d(TAG, "$errorMsg")
                         emptyList()
                     } else {
                         val events = apiResponse.data?.events?.filter { it.viewurl.isNotEmpty() } ?: emptyList()
-                        println("Successfully fetched ${events.size} events.")
+                        Log.d(TAG, "Successfully fetched ${events.size} events.")
                         events
                     }
                 } catch (e: Exception) {
-                    println("Exception during JSON parsing: ${e.message}")
-                    println("Original JSON string: $jsonString")
+                    Log.d(TAG, "${e.message}")
+                    Log.d(TAG, "$jsonString")
                     emptyList<MoodleEvent>()
                 }
             }

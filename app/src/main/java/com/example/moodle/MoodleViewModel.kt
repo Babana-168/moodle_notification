@@ -3,6 +3,7 @@ package com.example.moodle
 // ▼▼▼ AndroidViewModel と Application を import ▼▼▼
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel // ViewModel から変更
 import androidx.lifecycle.viewModelScope
 // import com.example.moodle.MoodleEvent // MoodleEventは現在使われていないのでコメントアウトしてもOK
@@ -18,6 +19,10 @@ import java.time.format.DateTimeFormatter
 
 // ▼▼▼ ViewModel を AndroidViewModel に変更し、Application を受け取る ▼▼▼
 class MoodleViewModel(application: Application) : AndroidViewModel(application) {
+
+    companion object {
+        private const val TAG = "MoodleViewModel"
+    }
 
     private val _assignmentsState = MutableStateFlow<String>("ID/パスワードを読み込み中...") // 初期メッセージ変更
     val assignmentsState: StateFlow<String> = _assignmentsState

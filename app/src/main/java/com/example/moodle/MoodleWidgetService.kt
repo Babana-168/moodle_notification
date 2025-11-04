@@ -2,6 +2,7 @@ package com.example.moodle
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import kotlinx.coroutines.runBlocking
@@ -19,6 +20,10 @@ class MoodleWidgetService : RemoteViewsService() {
 // 工場の中で実際にリストの各行を作っている「作業員」
 class MoodleRemoteViewsFactory(private val context: Context) : RemoteViewsService.RemoteViewsFactory {
 
+    companion object {
+        private const val TAG = "MoodleRemoteViewsFactory"
+    }
+
     private var events = listOf<MoodleEvent>()
 
     // データが変更されたときに呼ばれる
@@ -26,15 +31,15 @@ class MoodleRemoteViewsFactory(private val context: Context) : RemoteViewsServic
 
     override fun onDataSetChanged() {
         // ▼▼▼ ログ追加 ▼▼▼
-        println("MoodleRemoteViewsFactory: onDataSetChanged started.")
+        Log.d(TAG, "onDataSetChanged started.")
 
         // SharedPreferencesからID/パスワードを読み込む
         val (username, password) = CredentialsManager.loadCredentials(context)
         if (username.isNullOrBlank() || password.isNullOrBlank()) {
             events = emptyList()
             // ▼▼▼ ログ追加 ▼▼▼
-            println("MoodleRemoteViewsFactory: Credentials not found, events cleared.")
-            println("MoodleRemoteViewsFactory: onDataSetChanged finished.") // 処理終了ログ
+            Log.d(TAG, "Credentials not found, events cleared.")
+            Log.d(TAG, "onDataSetChanged finished.") // 処理終了ログ
             return
         }
 
@@ -46,28 +51,28 @@ class MoodleRemoteViewsFactory(private val context: Context) : RemoteViewsServic
                     // 30日先までの課題を取得
                     events = MoodleApiService.fetchAssignmentsFromApi(sesskey, 30)
                     // ▼▼▼ ログ追加 ▼▼▼
-                    println("MoodleRemoteViewsFactory: Fetched ${events.size} events.")
+                    Log.d(TAG, "Fetched ${events.size} events.")
                 } else {
                     events = emptyList()
                     // ▼▼▼ ログ追加 ▼▼▼
-                    println("MoodleRemoteViewsFactory: Login failed (sesskey was null), events cleared.")
+                    Log.d(TAG, "Login failed (sesskey was null), events cleared.")
                 }
             } catch (e: Exception) {
                 e.printStackTrace() // エラーの詳細を標準エラー出力に表示
                 events = emptyList()
                 // ▼▼▼ ログ追加 ▼▼▼
-                println("MoodleRemoteViewsFactory: Exception occurred during API call, events cleared. Error: ${e.message}")
+                Log.d(TAG, "${e.message}")
             }
         }
         // ▼▼▼ ログ追加 ▼▼▼
-        println("MoodleRemoteViewsFactory: onDataSetChanged finished.")
+        Log.d(TAG, "onDataSetChanged finished.")
     }
 
 
     // MoodleWidgetService.kt の MoodleRemoteViewsFactory 内
 
     override fun getViewAt(position: Int): RemoteViews {
-        println("getViewAt called for position: $position")
+        Log.d(TAG, "$position")
 
         if (position < 0 || position >= events.size) {
             return RemoteViews(context.packageName, R.layout.widget_list_item)
@@ -90,13 +95,13 @@ class MoodleRemoteViewsFactory(private val context: Context) : RemoteViewsServic
         // 1. この行固有のデータ（URL）を Extra として持つ Intent を作る
         val fillInIntent = Intent().apply {
             val urlString = event.viewurl
-            println("MoodleRemoteViewsFactory: Setting URL for click: $urlString")
+            Log.d(TAG, "$urlString")
 
             if (urlString != null) {
                 // ▼▼▼ data = Uri.parse(urlString) の代わりに putExtra を使用 ▼▼▼
                 putExtra(MoodleWidgetProvider.EXTRA_ITEM_URL, urlString)
             } else {
-                println("MoodleRemoteViewsFactory: Warning: viewurl is null for event: ${event.name}")
+                Log.d(TAG, "${event.name}")
             }
             // flags などはここでは不要
         }

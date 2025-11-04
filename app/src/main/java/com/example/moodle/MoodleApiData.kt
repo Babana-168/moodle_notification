@@ -21,7 +21,7 @@ data class MoodleEvent(
     val name: String,
     val viewurl: String,
     val course: MoodleCourse,
-    val timesort: Long // Unixタイムスタンプ
+    val timesort: Long? = null // Unixタイムスタンプ（nullの可能性あり）
 )
 
 @Serializable

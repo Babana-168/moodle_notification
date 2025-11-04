@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager // PackageManager を import
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat // ContextCompat を import
@@ -22,12 +23,16 @@ import java.time.temporal.ChronoUnit
 class MoodleUpdateWorker(appContext: Context, workerParams: WorkerParameters):
     CoroutineWorker(appContext, workerParams) {
 
+    companion object {
+        private const val TAG = "MoodleUpdateWorker"
+    }
+
     // --- 通知チャンネルIDと通知IDプレフィックス ---
     private val CHANNEL_ID = "MOODLE_ASSIGNMENT_REMINDER"
     private val NOTIFICATION_ID_PREFIX = 1000 // 通知IDのベース (課題ごとに変えるため)
 
     override suspend fun doWork(): Result {
-        println("MoodleUpdateWorker: doWork() started.")
+        Log.d(TAG, "doWork() started.")
         val context = applicationContext
         val appWidgetManager = AppWidgetManager.getInstance(context)
         val componentName = ComponentName(context, MoodleWidgetProvider::class.java)
@@ -35,18 +40,20 @@ class MoodleUpdateWorker(appContext: Context, workerParams: WorkerParameters):
 
         // ウィジェットがなければ何もしない
         if (appWidgetIds.isEmpty()) {
-            println("MoodleUpdateWorker: No widgets found. Skipping work.")
+            Log.d(TAG, "No widgets found. Skipping work.")
             return Result.success() // 成功として終了
         }
 
         // --- 認証情報を読み込む ---
         val (username, password) = CredentialsManager.loadCredentials(context)
         if (username.isNullOrBlank() || password.isNullOrBlank()) {
-            println("MoodleUpdateWorker: Credentials not found. Cannot proceed.")
+            Log.w(TAG, "Credentials not found. Cannot proceed.")
             // 認証情報がない場合、リトライしても意味がないので成功とするか、
             // 設定を促すために失敗とするかは設計次第 (今回は失敗としておく)
             return Result.failure()
         }
+
+        var shouldUpdateWidget = false
 
         try {
             // --- Moodleにログインしてセッションキーを取得 ---
@@ -54,34 +61,44 @@ class MoodleUpdateWorker(appContext: Context, workerParams: WorkerParameters):
             if (sesskey != null) {
                 // --- 課題を取得 (通知判定用に十分な期間を取得) ---
                 val events = MoodleApiService.fetchAssignmentsFromApi(sesskey, 30) // 例: 30日分
-                println("MoodleUpdateWorker: Fetched ${events.size} assignments for notification check.")
+                Log.d(TAG, "Fetched ${events.size} assignments for notification check.")
 
                 // --- 保存された通知時間のしきい値を読み込む ---
                 val notificationThresholdHours = CredentialsManager.loadNotificationThreshold(context)
-                println("MoodleUpdateWorker: Using notification threshold: $notificationThresholdHours hours.")
+                Log.d(TAG, "Using notification threshold: $notificationThresholdHours hours.")
 
                 // --- 期限をチェックして必要なら通知 ---
                 checkDueDatesAndNotify(events, context, notificationThresholdHours) // しきい値を渡す
 
+                shouldUpdateWidget = true
             } else {
-                println("MoodleUpdateWorker: Login failed during scheduled update.")
-                // ログイン失敗。リトライさせるために failure() を返すことも検討できる
-                // return Result.failure()
+                Log.e(TAG, "Login failed during scheduled update.")
+                // ログイン失敗は認証情報の問題の可能性が高いため、リトライせず失敗を返す
+                return Result.failure()
             }
+        } catch (e: java.net.UnknownHostException) {
+            // ネットワーク接続エラー（一時的な可能性が高い）
+            Log.e(TAG, "Network error (UnknownHostException): ${e.message}", e)
+            // 一時的なエラーなのでリトライする
+            return Result.retry()
+        } catch (e: java.io.IOException) {
+            // その他のIOエラー（一時的な可能性が高い）
+            Log.e(TAG, "IO error: ${e.message}", e)
+            // 一時的なエラーなのでリトライする
+            return Result.retry()
         } catch (e: Exception) {
-            // ネットワークエラーなど
-            e.printStackTrace()
-            println("MoodleUpdateWorker: Exception during update/notification check: ${e.message}")
-            // 例外発生時もリトライするかどうか (failure() を返すとリトライポリシーに従う)
-            // return Result.failure()
-            // 今回はリトライさせずに次のスケジュールを待つ (success() を返す)
+            // その他の予期しないエラー
+            Log.e(TAG, "Unexpected error during update/notification check: ${e.message}", e)
+            // 予期しないエラーは失敗として扱う
+            return Result.failure()
         }
 
         // --- ウィジェットの表示を更新するようシステムに通知 ---
-        // (注: ログイン失敗や例外発生時でもウィジェット更新は試みる)
-        println("MoodleUpdateWorker: Triggering widget update for ${appWidgetIds.size} widgets.")
-        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_list_view)
-        println("MoodleUpdateWorker: Widget update notification sent.")
+        if (shouldUpdateWidget) {
+            Log.d(TAG, "Triggering widget update for ${appWidgetIds.size} widgets.")
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_list_view)
+            Log.d(TAG, "Widget update notification sent.")
+        }
 
         return Result.success() // 処理完了 (成功)
     }
@@ -103,7 +120,7 @@ class MoodleUpdateWorker(appContext: Context, workerParams: WorkerParameters):
 
             // 期限が現在より後で、かつ指定した時間制限より前かチェック
             if (dueDate.isAfter(now) && dueDate.isBefore(notificationTimeLimit)) {
-                println("MoodleUpdateWorker: Assignment due within $thresholdHours H: ${event.name}")
+                Log.d(TAG, "Assignment due within $thresholdHours H: ${event.name}")
                 // 通知を表示
                 showNotification(event, context, thresholdHours) // しきい値を渡す
             }
@@ -131,7 +148,7 @@ class MoodleUpdateWorker(appContext: Context, workerParams: WorkerParameters):
             val notificationManager: NotificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.createNotificationChannel(channel)
-            println("MoodleUpdateWorker: Notification channel '$CHANNEL_ID' ensured to exist.")
+            Log.d(TAG, "Notification channel '$CHANNEL_ID' ensured to exist.")
         }
     }
 
@@ -155,12 +172,24 @@ class MoodleUpdateWorker(appContext: Context, workerParams: WorkerParameters):
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT // IMMUTABLE推奨 + Extra更新用
         )
 
+        // 実際の残り時間を計算
+        val now = Instant.now()
+        val dueDate = Instant.ofEpochSecond(event.timesort ?: 0L)
+        val remainingHours = ChronoUnit.HOURS.between(now, dueDate)
+
+        // 通知メッセージを作成（1時間未満の場合は分単位で表示）
+        val contentText = if (remainingHours < 1) {
+            val remainingMinutes = ChronoUnit.MINUTES.between(now, dueDate)
+            "期限まであと${remainingMinutes}分です"
+        } else {
+            "期限まであと${remainingHours}時間です"
+        }
 
         // 通知を構築
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_icon) // ★★★★★ 要変更: 白黒の通知用アイコン ★★★★★
             .setContentTitle("課題期限接近: ${event.name}") // 通知タイトル
-            .setContentText("期限まであと${thresholdHours}時間以内です") // 通知本文
+            .setContentText(contentText) // 通知本文（実際の残り時間）
             .setPriority(NotificationCompat.PRIORITY_DEFAULT) // 通知の優先度
             .setContentIntent(pendingIntent) // タップ時のアクション
             .setAutoCancel(true) // タップ後に通知を自動で消す
@@ -169,7 +198,7 @@ class MoodleUpdateWorker(appContext: Context, workerParams: WorkerParameters):
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 // パーミッションがない場合は通知を出せない
-                println("MoodleUpdateWorker: POST_NOTIFICATIONS permission not granted. Cannot show notification.")
+                Log.w(TAG, "POST_NOTIFICATIONS permission not granted. Cannot show notification.")
                 // Workerから権限リクエストはできないため、ここで処理を終了
                 return
             }
@@ -182,7 +211,7 @@ class MoodleUpdateWorker(appContext: Context, workerParams: WorkerParameters):
 
         with(NotificationManagerCompat.from(context)) {
             notify(notificationId, builder.build())
-            println("MoodleUpdateWorker: Notification shown for event ID ${event.id}. Notification ID: $notificationId (Threshold: $thresholdHours H)")
+            Log.d(TAG, "Notification shown for event ID ${event.id}. Notification ID: $notificationId")
         }
     }
 }
